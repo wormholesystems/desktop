@@ -61,6 +61,10 @@ selection as a filter, so you can combine several, and Enter on an empty field o
 | `/ship`, `/system`, `/station`, `/pilot`, `/corp`, `/alliance` | Search only that kind |
 | Alt+F or `fittings` | Show the fittings of the losses on that page |
 | Backspace on an empty field | Remove the last filter |
+| Ctrl+Backspace on an empty field (Option+Backspace on macOS) | Remove all filters |
+
+Close the search and the same shortcut brings it back as you left it, with the name selected so
+you can type another. A destination search starts over once you have picked one.
 
 Finding someone by part of their name needs the search scope. Without it, type the full name.
 

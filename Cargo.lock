@@ -9392,7 +9392,7 @@ dependencies = [
 
 [[package]]
 name = "wormholesystems-desktop"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "arboard",

@@ -18,13 +18,26 @@ use crate::testing::Server;
 /// What the dialog told whoever opened it, in order.
 type Heard = Rc<RefCell<Vec<Option<Choice>>>>;
 
+/// The search that was left, once the dialog is closed.
+type Kept = Rc<RefCell<Option<Box<Left>>>>;
+
 struct Opened<'a> {
     dialog: Entity<DestinationDialog>,
     heard: Heard,
+    kept: Kept,
     cx: &'a mut VisualTestContext,
 }
 
 fn open<'a>(start: Start, server: &Server, cx: &'a mut TestAppContext) -> Opened<'a> {
+    open_with(start, None, server, cx)
+}
+
+fn open_with<'a>(
+    start: Start,
+    left: Option<Box<Left>>,
+    server: &Server,
+    cx: &'a mut TestAppContext,
+) -> Opened<'a> {
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
@@ -38,20 +51,34 @@ fn open<'a>(start: Start, server: &Server, cx: &'a mut TestAppContext) -> Opened
         Arc::new(Atlas::default()),
     );
     let heard = Heard::default();
+    let kept = Kept::default();
     let opening = Opening {
         client,
         map_id: None,
         pilots: Vec::new(),
         find_home: Arc::new(ways),
         start,
+        left,
         done: Box::new({
             let heard = Rc::clone(&heard);
-            move |choice, _| heard.borrow_mut().push(choice)
+            let kept = Rc::clone(&kept);
+            move |closed, _| match closed {
+                Closed::Chosen(choice) => heard.borrow_mut().push(Some(*choice)),
+                Closed::Left(left) => {
+                    *kept.borrow_mut() = left;
+                    heard.borrow_mut().push(None);
+                }
+            }
         }),
     };
     let (dialog, cx) = cx.add_window_view(|window, cx| DestinationDialog::new(opening, window, cx));
     cx.run_until_parked();
-    Opened { dialog, heard, cx }
+    Opened {
+        dialog,
+        heard,
+        kept,
+        cx,
+    }
 }
 
 impl Opened<'_> {
@@ -420,7 +447,11 @@ fn anna_in_a_loki() -> Server {
             json!([pilot(1, "Anna Bell")]),
         )
         .serve("/api/systems/search", json!([]))
-        .serve("/api/stations/search", json!([]));
+        .serve("/api/stations/search", json!([]))
+        .serve(
+            "/api/access-subjects/lookup",
+            json!({"subjects": [pilot(1, "Anna Bell")], "by_part": true}),
+        );
     server
 }
 
@@ -468,4 +499,90 @@ fn on_zkillboard_a_pilot_and_a_ship_are_still_typed_on_from(cx: &mut TestAppCont
     }
     assert_eq!(at.pills(), ["Anna Bell", "Loki"]);
     assert!(!looks_through_fits(&mut at));
+}
+
+#[gpui_kit::test]
+fn a_search_goes_on_with_its_pills_and_its_name_where_it_was_left(cx: &mut TestAppContext) {
+    let server = anna_in_a_loki();
+    let mut at = open(Start::Zkill, &server, cx);
+    at.type_in("anna bell");
+    at.wait_for_server();
+    at.press("enter");
+    at.type_in("lok");
+    at.wait_for_server();
+    at.wait_for_eve();
+    at.press("down");
+    let row = at.dialog.read_with(at.cx, |dialog, _| dialog.selected);
+    at.press("escape");
+    let left = at.kept.borrow_mut().take();
+    assert!(left.is_some());
+
+    let mut at = open_with(Start::Zkill, left, &server, cx);
+    assert_eq!(at.pills(), ["Anna Bell"]);
+    assert_eq!(at.typed(), "lok");
+    assert!(!at.listed().is_empty(), "nothing has to be asked again");
+    let again = at.dialog.read_with(at.cx, |dialog, _| dialog.selected);
+    assert_eq!(again, row);
+
+    at.type_in("x");
+    assert_eq!(at.typed(), "x", "typing starts another name");
+}
+
+#[gpui_kit::test]
+fn fittings_are_looked_through_again(cx: &mut TestAppContext) {
+    let server = anna_in_a_loki();
+    let mut at = open(Start::Fits, &server, cx);
+    at.type_in("anna bell");
+    at.wait_for_server();
+    at.press("enter");
+    at.press("enter");
+    assert!(looks_through_fits(&mut at));
+    // A click beside the panel closes it from here; Esc would go back to the page.
+    at.dialog.update_in(at.cx, |dialog, window, cx| {
+        dialog.close(None, window, cx);
+    });
+    let left = at.kept.borrow_mut().take();
+
+    let mut at = open_with(Start::Fits, left, &server, cx);
+    assert_eq!(at.pills(), ["Anna Bell"]);
+    assert!(looks_through_fits(&mut at));
+}
+
+#[gpui_kit::test]
+fn a_place_is_searched_again_and_enter_flies_there(cx: &mut TestAppContext) {
+    let server = jita();
+    let mut at = open(Start::Places, &server, cx);
+    at.type_in("jita");
+    at.press("escape");
+    let left = at.kept.borrow_mut().take();
+
+    let mut at = open_with(Start::Places, left, &server, cx);
+    assert_eq!(at.typed(), "jita");
+    at.press("enter");
+    at.wait(SETTLE);
+    let chosen = chosen(&at);
+    assert_eq!(chosen.len(), 1);
+    assert!(chosen[0].is_some());
+    assert!(at.kept.borrow().is_none());
+}
+
+#[gpui_kit::test]
+fn an_empty_search_leaves_nothing_and_ctrl_backspace_empties_one(cx: &mut TestAppContext) {
+    let server = anna_in_a_loki();
+    let mut at = open(Start::Zkill, &server, cx);
+    for name in ["anna bell", "loki"] {
+        at.type_in(name);
+        at.wait_for_server();
+        at.press("enter");
+    }
+    // The key that deletes a word.
+    at.press(if cfg!(target_os = "macos") {
+        "alt-backspace"
+    } else {
+        "ctrl-backspace"
+    });
+    assert_eq!(at.pills(), Vec::<String>::new());
+    at.press("escape");
+    assert_eq!(at.heard.borrow().len(), 1);
+    assert!(at.kept.borrow().is_none());
 }

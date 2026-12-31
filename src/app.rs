@@ -24,7 +24,7 @@ use crate::api::{Beat, Client, MapEntry, MapSnapshot, SignatureCatalog, Signatur
 use crate::capture;
 use crate::chatlog::{self, ChatEvent, Watcher};
 use crate::config::{Config, OverlaySetting, Tracking};
-use crate::destination::{self, Choice, Route, Start};
+use crate::destination::{self, Choice, Closed, Route, Searches, Start};
 use crate::focus::{self, Focus};
 use crate::fresh::Freshness;
 use crate::glimpse;
@@ -174,6 +174,8 @@ pub(crate) struct DesktopApp {
     queued: VecDeque<(String, String, String)>,
     alias_window: Option<AnyWindowHandle>,
     destination_window: Option<AnyWindowHandle>,
+    /// The searches closed without a destination, to go on with.
+    searches: Searches,
     /// The windows that were asked for and are not open yet, so that none is asked for
     /// twice. Dropping what waits for one takes the request back.
     opening: HashMap<Wanted, Task<()>>,
@@ -251,7 +253,6 @@ impl DesktopApp {
 
         let mut hotkeys = Registry::new();
         let refused = hotkeys.apply(&config.hotkeys);
-        let open_overlay = config.overlay.open;
 
         let mut this = DesktopApp {
             config,
@@ -284,6 +285,7 @@ impl DesktopApp {
             queued: VecDeque::new(),
             alias_window: None,
             destination_window: None,
+            searches: Searches::default(),
             opening: HashMap::new(),
             log: VecDeque::new(),
             capturing: None,
@@ -319,7 +321,7 @@ impl DesktopApp {
         this.tasks.push(Self::update_loop(cx));
         this.tasks.push(Self::heartbeat_loop(cx));
         this.start(cx);
-        if open_overlay {
+        if this.config.overlay.open {
             this.open_overlay(cx);
         }
         this
@@ -501,6 +503,7 @@ impl DesktopApp {
         self.save();
         self.client = (!self.config.token.is_empty())
             .then(|| Client::new(&self.config.server, &self.config.token));
+        self.searches = Searches::default();
         let Some(client) = self.client() else {
             self.note(Level::Problem, "Paste a token first".into());
             return;
@@ -566,6 +569,7 @@ impl DesktopApp {
         self.config.token.clear();
         self.client = None;
         self.account = None;
+        self.searches = Searches::default();
         self.maps.clear();
         self.last = None;
         self.save();
@@ -2101,11 +2105,18 @@ impl DesktopApp {
         // takes it next.
         let first = self.flying();
         let this = cx.entity().downgrade();
-        let done: destination::Done = Box::new(move |choice, cx| {
+        let left = self.searches.take(&start);
+        let started = start.clone();
+        let done: destination::Done = Box::new(move |closed, cx| {
             this.update(cx, |this, cx| {
                 this.destination_window = None;
-                if let Some(choice) = choice {
-                    this.set_destination(choice, cx);
+                match closed {
+                    Closed::Chosen(choice) => this.set_destination(*choice, cx),
+                    // Signed out since, it was another account's.
+                    Closed::Left(left) if this.client.is_some() => {
+                        this.searches.keep(&started, left);
+                    }
+                    Closed::Left(_) => {}
                 }
             })
             .ok();
@@ -2132,6 +2143,7 @@ impl DesktopApp {
             pilots,
             find_home,
             start,
+            left,
             done,
         };
         let opens = destination::open(opening, cx);

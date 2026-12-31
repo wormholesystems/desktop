@@ -173,6 +173,7 @@ impl DestinationDialog {
                 this.forget_route();
                 this.fetch_pictures(cx);
                 this.selected = 0;
+                this.turn_back();
                 cx.notify();
                 // Enter was pressed before the answer was in: it meant this list.
                 this.pick_waiting(cx);
@@ -182,13 +183,15 @@ impl DestinationDialog {
         .detach();
     }
 
-    /// Enter was pressed before there was anything listed: take the first row now there is.
+    /// Enter was pressed before there was anything listed: take the first row now there is,
+    /// or the one the search was left at.
     fn pick_waiting(&mut self, cx: &mut Context<'_, Self>) {
         if self.hits.is_empty() {
             return;
         }
         if let Some(picked) = self.waiting.take() {
-            let target = self.hits[0].clone();
+            let at = self.hit().filter(|at| *at < self.hits.len());
+            let target = self.hits[at.unwrap_or(0)].clone();
             self.take(target, picked, cx);
             self.dismiss = true;
         }
