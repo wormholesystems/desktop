@@ -17,13 +17,11 @@ use crate::hotkeys::{self, Action, PICK_MODIFIERS};
 use crate::overlay;
 use crate::sigs;
 use crate::theme::{self, Appearance, HEADING};
-use crate::ui::{self, ButtonState, Kind, OPACITIES, TEXT_SIZES, WindowButtons, rpx};
+use crate::ui::{
+    self, BAR, ButtonState, GUTTER, Kind, OPACITIES, ROW, Section, TEXT_SIZES, WindowButtons, rpx,
+};
 
-const SIDEBAR: f32 = 230.0;
-
-/// The header's height and its title's size: slimmer where it is the title bar too.
-const HEADER: f32 = if ui::OWN_TITLE_BAR { 40.0 } else { 56.0 };
-const HEADER_TITLE: f32 = if ui::OWN_TITLE_BAR { 15.0 } else { 20.0 };
+const SIDEBAR: f32 = 236.0;
 
 /// A page on the website at `server`, which may be typed without its scheme.
 fn website(server: &str, path: &str) -> String {
@@ -40,9 +38,43 @@ fn website(server: &str, path: &str) -> String {
     }
 }
 
-/// A framed section with a header band.
-fn panel(title: &'static str, theme: &Theme) -> Div {
-    ui::section(title, theme)
+/// A framed section with a header band, each child a row of it.
+fn panel(title: &'static str) -> Section {
+    Section::new(title)
+}
+
+/// A page's panels under each other, from gutter to gutter.
+fn page_of(panels: Vec<Section>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(rpx(GUTTER))
+        .p(rpx(GUTTER))
+        .max_w(rpx(800.0))
+        .children(panels)
+        .into_any_element()
+}
+
+/// The sidebar's icon column: whatever leads a line there is centered in it, so the text
+/// beside it starts at the same place on every line.
+fn lead(child: impl IntoElement) -> Div {
+    div()
+        .flex_none()
+        .w(rpx(16.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(child)
+}
+
+/// A line of the sidebar: from gutter to gutter, its text in the text column.
+fn line(theme: &Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(rpx(12.0))
+        .px(rpx(GUTTER))
+        .text_color(theme.muted_foreground)
 }
 
 fn icon(path: &'static str, size: f32, color: Hsla) -> Svg {
@@ -143,6 +175,16 @@ fn segmented<T: Copy + PartialEq + 'static>(
     row
 }
 
+/// A [`setting_row`] with a line under it that explains it.
+fn explained(row: Div, about: impl Into<SharedString>, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(rpx(4.0))
+        .child(row)
+        .child(muted(about, theme))
+}
+
 /// A settings row: the label, and its control at the far end.
 fn setting_row(label: &'static str, control: AnyElement) -> Div {
     div()
@@ -169,9 +211,8 @@ impl DesktopApp {
         };
         Some(
             div()
-                .mx_3()
-                .mb_3()
-                .p_3()
+                .m(rpx(GUTTER))
+                .p(rpx(12.0))
                 .flex()
                 .flex_col()
                 .gap_2()
@@ -226,30 +267,29 @@ impl DesktopApp {
     }
 
     fn brand(theme: &Theme) -> Div {
-        ui::drags_window(div())
-            .h(rpx(HEADER))
-            .px_4()
-            .flex()
-            .items_center()
-            .gap(rpx(6.0))
+        ui::drags_window(line(theme))
+            .flex_none()
+            .h(rpx(BAR))
             .border_b_1()
             .border_color(theme.sidebar_border)
-            .child(
+            .child(lead(
                 svg()
                     .path("logo.svg")
                     .size(rpx(18.0))
                     .flex_none()
                     .text_color(theme.sidebar_foreground),
-            )
+            ))
             .child(
                 div()
                     .font_family(HEADING)
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_sm()
+                    .text_color(theme.sidebar_foreground)
                     .child("WormholeSystems"),
             )
             .child(
                 div()
+                    .ml_auto()
                     .px(rpx(5.0))
                     .py(px(1.0))
                     .border_1()
@@ -261,18 +301,14 @@ impl DesktopApp {
     }
 
     fn nav(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Div {
-        let mut nav = div().flex().flex_col().py_3();
+        let mut nav = div().flex().flex_col();
         for page in Page::ALL {
             let active = self.page == page;
             nav = nav.child(
-                div()
+                line(theme)
                     .id(page.label())
                     .relative()
-                    .h(rpx(38.0))
-                    .px_4()
-                    .flex()
-                    .items_center()
-                    .gap_3()
+                    .h(rpx(ROW))
                     .cursor_pointer()
                     .text_color(if active {
                         theme.sidebar_foreground
@@ -320,59 +356,55 @@ impl DesktopApp {
         nav
     }
 
-    /// Who pastes go to: the tracked character, else the one the app follows.
+    /// Who pastes go to, and the system they are in: the tracked character, else the one
+    /// the app follows.
     fn pilot(&self, theme: &Theme) -> Option<Div> {
-        self.config
+        let name = self
+            .config
             .tracked
             .clone()
-            .or_else(|| self.active.clone())
-            .map(|name| {
-                let system = self
-                    .characters
-                    .iter()
-                    .find(|(c, _, _)| *c == name)
-                    .map(|(_, s, _)| s.clone());
-                let face = rpx(32.0);
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pb_2()
-                    .child(match self.portrait(&name) {
-                        Some(portrait) => img(portrait)
-                            .size(face)
-                            .flex_none()
-                            .rounded(px(2.0))
-                            .into_any_element(),
-                        None => div()
-                            .size(face)
-                            .flex_none()
-                            .rounded(px(2.0))
-                            .bg(theme.foreground.opacity(0.08))
-                            .into_any_element(),
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .font_family(HEADING)
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_sm()
-                                    .truncate()
-                                    .child(name),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .truncate()
-                                    .text_color(theme.muted_foreground)
-                                    .child(system.unwrap_or_else(|| "Not logged in".into())),
-                            ),
-                    )
-            })
+            .or_else(|| self.active.clone())?;
+        let system = self
+            .characters
+            .iter()
+            .find(|(c, _, _)| *c == name)
+            .map(|(_, s, _)| s.clone());
+        let face = rpx(20.0);
+        let portrait = match self.portrait(&name) {
+            Some(portrait) => img(portrait)
+                .size(face)
+                .flex_none()
+                .rounded(px(2.0))
+                .into_any_element(),
+            None => div()
+                .size(face)
+                .flex_none()
+                .rounded(px(2.0))
+                .bg(theme.foreground.opacity(0.08))
+                .into_any_element(),
+        };
+        Some(
+            line(theme)
+                .h(rpx(28.0))
+                .child(lead(portrait))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(HEADING)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_sm()
+                        .text_color(theme.sidebar_foreground)
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .child(system.unwrap_or_else(|| "Offline".into())),
+                ),
+        )
     }
 
     /// The account itself is under Settings; here only whether it is signed in, and the map.
@@ -383,43 +415,30 @@ impl DesktopApp {
             .snapshot
             .as_ref()
             .map(|s| s.map.name.clone());
-        let pilot = self.pilot(theme);
-        let signed_in = self.account.is_some();
+        let (color, text) = if self.account.is_some() {
+            (theme.success, map_name.unwrap_or_else(|| "No map".into()))
+        } else {
+            (theme.muted_foreground, "Signed out".into())
+        };
         div()
-            .px_4()
-            .py_3()
+            .flex_none()
             .flex()
             .flex_col()
-            .gap_1()
+            .py(rpx(6.0))
             .border_t_1()
             .border_color(theme.sidebar_border)
-            .children(pilot)
+            .children(self.pilot(theme))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_xs()
-                    .child(
-                        div()
-                            .size(rpx(7.0))
-                            .flex_none()
-                            .rounded_full()
-                            .bg(if signed_in {
-                                theme.success
-                            } else {
-                                theme.muted_foreground
-                            }),
-                    )
-                    .text_color(theme.muted_foreground)
-                    .child(div().truncate().child(if signed_in {
-                        map_name.unwrap_or_else(|| "No map".into())
-                    } else {
-                        "Signed out".into()
-                    })),
+                line(theme)
+                    .h(rpx(28.0))
+                    .child(lead(
+                        div().size(rpx(8.0)).flex_none().rounded_full().bg(color),
+                    ))
+                    .child(div().min_w_0().truncate().text_sm().child(text)),
             )
     }
 
+    /// The sidebar's last row, level with the footer beside it.
     fn tools(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Div {
         let overlay_open = self.overlay.is_some();
         let appearance = self.config.appearance;
@@ -429,22 +448,20 @@ impl DesktopApp {
             } else {
                 theme.muted_foreground
             };
-            div()
+            line(theme)
                 .id(id)
                 .flex_1()
-                .h(rpx(40.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .gap_2()
+                .h_full()
                 .cursor_pointer()
-                .text_xs()
+                .text_sm()
                 .text_color(color)
                 .hover(|s| s.bg(theme.sidebar_accent))
-                .child(icon(path, 14.0, color))
+                .child(lead(icon(path, 14.0, color)))
                 .child(label)
         };
         div()
+            .flex_none()
+            .h(rpx(BAR))
             .flex()
             .border_t_1()
             .border_color(theme.sidebar_border)
@@ -463,13 +480,13 @@ impl DesktopApp {
                     }
                 })),
             )
-            .child(div().w(px(1.0)).bg(theme.sidebar_border))
             .child(
-                tool("toggle-theme", appearance.icon(), appearance.label(), false).on_click(
-                    cx.listener(move |this, _, window, cx| {
+                tool("toggle-theme", appearance.icon(), appearance.label(), false)
+                    .border_l_1()
+                    .border_color(theme.sidebar_border)
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         this.set_appearance(appearance.next(), window, cx);
-                    }),
-                ),
+                    })),
             )
     }
 
@@ -478,7 +495,7 @@ impl DesktopApp {
             .flex_1()
             .min_w_0()
             .h_full()
-            .px_6()
+            .px(rpx(GUTTER))
             .flex()
             .items_center()
             .gap_3()
@@ -486,7 +503,7 @@ impl DesktopApp {
                 div()
                     .font_family(HEADING)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(rpx(HEADER_TITLE))
+                    .text_size(rpx(15.0))
                     .child(self.page.label()),
             )
             .child(div().w(px(1.0)).h(rpx(16.0)).bg(theme.border))
@@ -508,7 +525,7 @@ impl DesktopApp {
             });
         div()
             .flex_none()
-            .h(rpx(HEADER))
+            .h(rpx(BAR))
             .flex()
             .border_b_1()
             .border_color(theme.border)
@@ -551,8 +568,11 @@ impl DesktopApp {
             .child(
                 div()
                     .flex_none()
-                    .px_6()
-                    .py_2()
+                    .min_h(rpx(ROW))
+                    .px(rpx(GUTTER))
+                    .py(rpx(6.0))
+                    .flex()
+                    .items_center()
                     .border_b_1()
                     .border_color(theme.border)
                     .child(muted(hint, &theme)),
@@ -588,7 +608,7 @@ impl DesktopApp {
                 ))
             });
 
-        let mut lines = panel("Log", &theme);
+        let mut lines = panel("Log");
         if self.log.is_empty() {
             lines = lines.child(muted("Nothing yet.", &theme));
         }
@@ -617,14 +637,7 @@ impl DesktopApp {
             );
         }
 
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .p_6()
-            .child(panel("Last bookmark", &theme).child(last))
-            .child(lines)
-            .into_any_element()
+        page_of(vec![panel("Last bookmark").child(last), lines])
     }
 
     /// One shortcut: what it does, and the key it is on as a button that takes a new one.
@@ -650,14 +663,13 @@ impl DesktopApp {
             ButtonState::Enabled,
             theme,
         )
+        // As wide as each other, so they read as a column.
+        .min_w(rpx(112.0))
         .on_click(cx.listener(move |this, _, window, cx| this.start_capture(action, window, cx)));
         div()
             .flex()
             .items_center()
             .justify_between()
-            .py_1()
-            .border_b_1()
-            .border_color(theme.border.opacity(0.5))
             .child(div().text_sm().child(action.label()))
             .child(button)
     }
@@ -687,7 +699,7 @@ impl DesktopApp {
             .flex()
             .items_center()
             .gap_3()
-            .px_5()
+            .px(rpx(GUTTER))
             .child(icon("icons/rocket.svg", 16.0, theme.primary))
             .child(
                 div()
@@ -700,7 +712,7 @@ impl DesktopApp {
         let header = div()
             .flex_none()
             .flex()
-            .h(rpx(52.0))
+            .h(rpx(BAR))
             .border_b_1()
             .border_color(theme.border)
             .child(title)
@@ -725,7 +737,7 @@ impl DesktopApp {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .p_5()
+                    .p(rpx(GUTTER))
                     .child(step),
             )
             .child(footer)
@@ -746,8 +758,8 @@ impl DesktopApp {
             .flex()
             .items_center()
             .gap_2()
-            .h(rpx(52.0))
-            .px_5()
+            .h(rpx(BAR))
+            .px(rpx(GUTTER))
             .border_t_1()
             .border_color(theme.border)
             .child(
@@ -834,7 +846,7 @@ impl DesktopApp {
 
     /// The guide's step for the keys worth setting first.
     fn guide_keys(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Div {
-        let mut keys = panel("Keys", theme);
+        let mut keys = panel("Keys");
         for action in [
             Action::Destination,
             Action::ToggleOverlay,
@@ -887,13 +899,13 @@ impl DesktopApp {
             ),
             None => "The hole keys act on the last hole you jumped.".to_string(),
         };
-        let mut list = panel("Keys", &theme).child(muted(
+        let mut list = panel("Keys").child(muted(
             "Paste and delete act on the system the tracked character is in (Settings, EVE chat logs).",
             &theme,
         ));
         for action in Action::ALL {
             if action == Action::CopyBookmark {
-                list = list.child(div().pt_2().child(muted(target.clone(), &theme)));
+                list = list.child(muted(target.clone(), &theme));
             }
             list = list.child(self.hotkey_row(action, &theme, cx));
         }
@@ -901,7 +913,7 @@ impl DesktopApp {
             "Click a key and press the new one. Esc cancels, Backspace clears.",
             &theme,
         ));
-        let picks = panel("Picking the signature", &theme)
+        let picks = panel("Picking the signature")
             .child(muted(
                 "After a jump out of the chain, the overlay numbers the signatures it could have been. Press the number to map the jump through that one, or 0 for a hole nobody scanned. The keys are only taken while a jump waits for its answer.",
                 &theme,
@@ -925,15 +937,7 @@ impl DesktopApp {
                     .child(problem.clone()),
             );
         }
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .p_6()
-            .max_w(rpx(720.0))
-            .child(list)
-            .child(picks)
-            .into_any_element()
+        page_of(vec![list, picks])
     }
 
     fn settings_page(&self, cx: &mut Context<'_, Self>) -> AnyElement {
@@ -945,24 +949,15 @@ impl DesktopApp {
         let looks = self.looks_panel(&theme, cx);
         let about = self.about_panel(&theme, cx);
 
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .p_6()
-            .max_w(rpx(720.0))
-            .child(account)
-            .children(maps)
-            .child(logs)
-            .child(overlay)
-            .child(looks)
-            .child(about)
-            .into_any_element()
+        let mut panels = vec![account];
+        panels.extend(maps);
+        panels.extend([logs, overlay, looks, about]);
+        page_of(panels)
     }
 
-    fn account_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Div {
+    fn account_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Section {
         if let Some(name) = &self.account {
-            panel("Account", theme).child(
+            panel("Account").child(
                 div()
                     .flex()
                     .items_center()
@@ -1005,13 +1000,19 @@ impl DesktopApp {
                     ),
             )
         } else {
-            panel("Account", theme)
+            panel("Account")
                 .child(muted(
                     "Make a token on the website under Settings, Tokens, and paste it here.",
                     theme,
                 ))
-                .child(Input::new(&self.server))
-                .child(Input::new(&self.token).mask_toggle())
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(Input::new(&self.server))
+                        .child(Input::new(&self.token).mask_toggle()),
+                )
                 .child(
                     div()
                         .flex()
@@ -1047,7 +1048,7 @@ impl DesktopApp {
         }
     }
 
-    fn maps_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Option<Div> {
+    fn maps_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Option<Section> {
         (!self.maps.is_empty()).then(|| {
             let mut row = div().flex().flex_wrap().gap_1();
             for map in &self.maps {
@@ -1102,12 +1103,12 @@ impl DesktopApp {
                         theme,
                     ))
             });
-            panel("Map", theme).child(row).children(tabs)
+            panel("Map").child(row).children(tabs)
         })
     }
 
-    fn logs_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Div {
-        let mut logs = panel("EVE chat logs", theme).child(Input::new(&self.chatlog_dir));
+    fn logs_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Section {
+        let mut logs = panel("EVE chat logs").child(Input::new(&self.chatlog_dir));
         if self.watcher.is_some() && self.characters.is_empty() {
             logs = logs.child(muted(
                 "No Local logs yet. Log in a character, and keep \"Log Chat to File\" on in EVE's chat settings.",
@@ -1183,9 +1184,9 @@ impl DesktopApp {
         logs
     }
 
-    fn overlay_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Div {
+    fn overlay_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Section {
         let o = self.config.overlay.clone();
-        let overlay = panel("Overlay", theme)
+        let overlay = panel("Overlay")
             .child(muted(
                 "The signatures in a panel that stays above the game. Drag it by its title and size it by the grip in its corner. It takes clicks but never the keyboard.",
                 theme,
@@ -1330,11 +1331,11 @@ impl DesktopApp {
     /// Which characters' clients the overlay shows for, added to its `panel`.
     fn overlay_characters(
         &self,
-        panel: Div,
+        panel: Section,
         o: &Overlay,
         theme: &Theme,
         cx: &mut Context<'_, Self>,
-    ) -> Div {
+    ) -> Section {
         // Everyone the chat logs know, and anyone picked before who is not logged in now.
         let mut names: Vec<String> = self.characters.iter().map(|(c, _, _)| c.clone()).collect();
         for c in &o.characters {
@@ -1401,18 +1402,18 @@ impl DesktopApp {
             .when(!now.is_empty(), |d| d.child(muted(now, theme)))
     }
 
-    fn looks_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Div {
-        panel("Appearance", theme)
-            .child(setting_row(
-                "Start minimized",
-                Switch::new("start-minimized")
-                    .checked(self.config.start_minimized)
-                    .on_click(cx.listener(|this, _: &bool, _, cx| {
-                        this.toggle_start_minimized(cx);
-                    }))
-                    .into_any_element(),
-            ))
-            .child(muted(
+    fn looks_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Section {
+        panel("Appearance")
+            .child(explained(
+                setting_row(
+                    "Start minimized",
+                    Switch::new("start-minimized")
+                        .checked(self.config.start_minimized)
+                        .on_click(cx.listener(|this, _: &bool, _, cx| {
+                            this.toggle_start_minimized(cx);
+                        }))
+                        .into_any_element(),
+                ),
                 "The app starts in the tray, or minimized where there is no tray, and the overlay opens as usual. Starting it again brings this window up.",
                 theme,
             ))
@@ -1449,7 +1450,7 @@ impl DesktopApp {
             ))
     }
 
-    fn about_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Div {
+    fn about_panel(&self, theme: &Theme, cx: &mut Context<'_, Self>) -> Section {
         let status = if self.updater == Updater::Checking {
             "Checking…".to_string()
         } else if let Some(available) = &self.update {
@@ -1457,7 +1458,7 @@ impl DesktopApp {
         } else {
             self.update_note.clone().unwrap_or_default()
         };
-        panel("Version", theme).child(
+        panel("Version").child(
             div()
                 .flex()
                 .items_center()

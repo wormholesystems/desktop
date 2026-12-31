@@ -6,13 +6,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::component::Theme;
+use gpui_kit::component::{ActiveTheme as _, Theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Animation, AnimationExt, AnyElement, Div, ElementId, Hsla, Image, InteractiveElement,
-    IntoElement, ParentElement, Rems, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    TitlebarOptions, Window, WindowControlArea, div, ease_out_quint, img, linear_color_stop,
-    linear_gradient, px, rems, rgb, svg,
+    Animation, AnimationExt, AnyElement, App, Div, ElementId, Hsla, Image, InteractiveElement,
+    IntoElement, ParentElement, Rems, RenderOnce, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, TitlebarOptions, Window, WindowControlArea, div,
+    ease_out_quint, img, linear_color_stop, linear_gradient, px, rems, rgb, svg,
 };
 
 use crate::theme::{self, HEADING};
@@ -31,9 +31,19 @@ pub(crate) fn rpx(value: f32) -> Rems {
     rems(value / BASE_FONT)
 }
 
+/// The space at the left and right edge of everything in the main window.
+pub(crate) const GUTTER: f32 = 16.0;
+
+/// The height of the bars across the top and bottom of the main window, its sidebar's and
+/// its page's alike, so their lines meet.
+pub(crate) const BAR: f32 = 40.0;
+
+/// The height of a row between them: a page in the sidebar, a line of a panel.
+pub(crate) const ROW: f32 = 36.0;
+
 /// Whether the windows draw their own title bar, in their header. Only on Windows: macOS
 /// has its own look for one, and on Linux the desktop decides.
-pub(crate) const OWN_TITLE_BAR: bool = cfg!(windows);
+const OWN_TITLE_BAR: bool = cfg!(windows);
 
 /// The title bar of a window called `title`, which the taskbar shows either way.
 pub(crate) fn titlebar(title: &'static str) -> TitlebarOptions {
@@ -81,7 +91,7 @@ pub(crate) fn window_buttons(which: WindowButtons, window: &Window, theme: &Them
         div()
             .id(id)
             .group(id)
-            .w(rpx(42.0))
+            .w(rpx(45.0))
             .h_full()
             .flex()
             .items_center()
@@ -250,8 +260,8 @@ fn frame(id: impl Into<ElementId>, kind: Kind, state: ButtonState, theme: &Theme
             d.child(
                 div()
                     .absolute()
-                    .left(px(6.0))
-                    .right(px(6.0))
+                    .left(px(-1.0))
+                    .right(px(-1.0))
                     .bottom(px(-1.0))
                     .h(px(2.0))
                     .bg(accent),
@@ -266,22 +276,60 @@ fn frame(id: impl Into<ElementId>, kind: Kind, state: ButtonState, theme: &Theme
         })
 }
 
-/// A framed section, like a Photon window: a quiet title, then the children, padded.
-pub(crate) fn section(title: impl Into<SharedString>, theme: &Theme) -> Div {
-    div()
-        .flex_none()
-        .relative()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .px_4()
-        .pt(rpx(10.0))
-        .pb_4()
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.foreground.opacity(0.02))
-        .child(top_line(theme))
-        .child(title_text(title, theme))
+/// A framed section, like a Photon window: a quiet title, then each child a row, with a
+/// line between them from one side of the frame to the other.
+#[derive(IntoElement)]
+pub(crate) struct Section {
+    title: SharedString,
+    rows: Vec<AnyElement>,
+}
+
+impl Section {
+    pub(crate) fn new(title: impl Into<SharedString>) -> Self {
+        Section {
+            title: title.into(),
+            rows: Vec::new(),
+        }
+    }
+}
+
+impl ParentElement for Section {
+    fn extend(&mut self, rows: impl IntoIterator<Item = AnyElement>) {
+        self.rows.extend(rows);
+    }
+}
+
+impl RenderOnce for Section {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.theme();
+        let row = || {
+            div()
+                .min_h(rpx(ROW))
+                .px(rpx(GUTTER))
+                .flex()
+                .flex_col()
+                .justify_center()
+        };
+        div()
+            .flex_none()
+            .relative()
+            .flex()
+            .flex_col()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.foreground.opacity(0.02))
+            .child(top_line(theme))
+            .child(row().child(title_text(self.title, theme)))
+            .children(self.rows.into_iter().map(|child| {
+                // Tall enough for a button, so a row with a switch is no shorter.
+                row()
+                    .min_h(rpx(BAR))
+                    .py(rpx(6.0))
+                    .border_t_1()
+                    .border_color(theme.border)
+                    .child(child)
+            }))
+    }
 }
 
 /// The thin accent line along a frame's top edge.
