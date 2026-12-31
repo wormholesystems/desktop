@@ -56,8 +56,9 @@ fn style_bits(bits: u32) -> isize {
 fn apply(handle: RawWindowHandle, clicks: Clicks) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos,
-        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW,
+        SetWindowPos, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT,
     };
 
     let RawWindowHandle::Win32(h) = handle else {
@@ -67,6 +68,13 @@ fn apply(handle: RawWindowHandle, clicks: Clicks) {
     // SAFETY: `hwnd` is the live window GPUI just gave us a handle to; this only reads its
     // extended style.
     let mut style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+    // Going on top again would also go over the type picker's window, and this runs each time
+    // the cursor crosses the panel's edge: once is enough to stay above the game.
+    let order = if style & style_bits(WS_EX_TOPMOST) == 0 {
+        0
+    } else {
+        SWP_NOZORDER
+    };
     // layered (needed for click-through), no taskbar button, never activated by a click:
     // EVE keeps the keyboard
     style |= style_bits(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
@@ -80,7 +88,7 @@ fn apply(handle: RawWindowHandle, clicks: Clicks) {
     // a layered window needs its opacity set once, or it stays invisible
     // SAFETY: as above; this only sets the window's opacity.
     unsafe { SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) };
-    // SAFETY: as above; this only changes the window's z-order and redraws its frame.
+    // SAFETY: as above; this only puts the window on top, if it was not, and redraws its frame.
     unsafe {
         SetWindowPos(
             hwnd,
@@ -89,7 +97,7 @@ fn apply(handle: RawWindowHandle, clicks: Clicks) {
             0,
             0,
             0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED | order,
         )
     };
 }
@@ -412,4 +420,74 @@ fn cursor(handle: RawWindowHandle, _scale: f32) -> Option<Point<Pixels>> {
         points(m.x - frame.origin.x),
         points(frame.origin.y + frame.size.height - m.y),
     ))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW,
+        WS_EX_TOPMOST, WS_POPUP,
+    };
+
+    /// A bare window with these extended styles, never shown.
+    fn window(ex_style: u32) -> HWND {
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: `class` is a null-terminated string that outlives the call and names a
+        // class every process has; every other pointer may be null.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                ex_style,
+                class.as_ptr(),
+                std::ptr::null(),
+                WS_POPUP,
+                0,
+                0,
+                10,
+                10,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        assert!(!hwnd.is_null(), "a window to test with");
+        hwnd
+    }
+
+    fn click(hwnd: HWND, clicks: Clicks) {
+        let id = std::num::NonZeroIsize::new(hwnd.addr().cast_signed()).expect("not null");
+        let handle = raw_window_handle::Win32WindowHandle::new(id);
+        apply(RawWindowHandle::Win32(handle), clicks);
+    }
+
+    fn is_above(upper: HWND, lower: HWND) -> bool {
+        // SAFETY: walks up from a live window; null is the top.
+        let next = |hwnd| unsafe { GetWindow(hwnd, GW_HWNDPREV) };
+        std::iter::successors(Some(next(lower)), |hwnd| Some(next(*hwnd)))
+            .take_while(|hwnd| !hwnd.is_null())
+            .any(|hwnd| hwnd == upper)
+    }
+
+    #[test]
+    fn the_overlay_stays_under_a_window_opened_over_it() {
+        let overlay = window(0);
+        click(overlay, Clicks::PassThrough);
+        // SAFETY: reads a live window's extended style.
+        let style = unsafe { GetWindowLongPtrW(overlay, GWL_EXSTYLE) };
+        assert_ne!(style & style_bits(WS_EX_TOPMOST), 0, "above the game");
+
+        let picker = window(WS_EX_TOPMOST);
+        assert!(is_above(picker, overlay));
+        // The cursor goes onto the panel and off it again.
+        click(overlay, Clicks::Taken);
+        click(overlay, Clicks::PassThrough);
+        assert!(is_above(picker, overlay));
+
+        for hwnd in [picker, overlay] {
+            // SAFETY: made above, on this thread.
+            unsafe { DestroyWindow(hwnd) };
+        }
+    }
 }
