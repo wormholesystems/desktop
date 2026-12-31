@@ -51,7 +51,12 @@ pub(super) struct Preview {
 }
 
 impl Preview {
-    fn fits(&self) -> &[Fit] {
+    /// Whether zKillboard has said what was lost.
+    pub(super) fn is_answered(&self) -> bool {
+        matches!(self.found, Some(Ok(_)))
+    }
+
+    pub(super) fn fits(&self) -> &[Fit] {
         match &self.found {
             Some(Ok(fits)) => fits,
             _ => &[],
@@ -228,7 +233,7 @@ impl DestinationDialog {
 
     /// The pictures of the fitting that is shown and of the one after it, so that one is
     /// there when it is turned to.
-    fn fetch_fit_pictures(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn fetch_fit_pictures(&mut self, cx: &mut Context<'_, Self>) {
         let Some(preview) = &self.preview else {
             return;
         };
@@ -284,6 +289,24 @@ impl DestinationDialog {
         if !self.board.as_mut().is_some_and(Board::take_back) {
             self.board = None;
         }
+        self.forget_hits();
+        self.set_text("", window, cx);
+        self.search(window, cx);
+    }
+
+    /// Ctrl+Backspace with nothing typed: take all the pills back at once. It is caught as
+    /// the input's own action, which deletes a word where there is one.
+    pub(super) fn start_over(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let listing = self.settings.is_some() || self.menu.is_some() || self.preview.is_some();
+        if listing || !self.input.read(cx).value().is_empty() {
+            return;
+        }
+        let Some(board) = &mut self.board else {
+            return;
+        };
+        cx.stop_propagation();
+        board.pills.clear();
+        board.open = None;
         self.forget_hits();
         self.set_text("", window, cx);
         self.search(window, cx);
@@ -439,6 +462,7 @@ impl DestinationDialog {
             let at = was.and_then(|was| self.hits.iter().position(|hit| *hit == was));
             self.selected = at.map_or(0, |at| at + words);
         }
+        self.turn_back();
         self.fetch_pictures(cx);
         cx.notify();
     }

@@ -8,6 +8,7 @@
 //! there the fittings of what was lost can be looked through, see [`crate::fits`].
 
 mod board;
+mod left;
 mod menu;
 mod places;
 mod settings;
@@ -19,7 +20,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{InputEvent, InputState, MoveLeft, MoveRight};
+use gpui_kit::component::input::{
+    DeleteToPreviousWordStart, InputEvent, InputState, MoveLeft, MoveRight,
+};
 use gpui_kit::{
     App, AppContext, Bounds, Context, Entity, Image, ImageFormat, InteractiveElement, IntoElement,
     KeyDownEvent, MouseButton, ParentElement, Render, ScrollHandle, Styled, Subscription, Window,
@@ -39,6 +42,7 @@ use settings::Panel;
 use target::Picked;
 use view::{PLACEHOLDER, ROW};
 
+pub(crate) use left::{Closed, Left, Searches};
 pub(crate) use target::{Choice, Route, Target};
 
 const WIDTH: f32 = 620.0;
@@ -71,8 +75,8 @@ const FITTING_ICON: &str =
 /// EVE takes no fewer letters than this.
 const EVE_LETTERS: usize = 3;
 
-/// What the dialog was closed with: a choice, or `None` for Esc.
-pub(crate) type Done = Box<dyn Fn(Option<Choice>, &mut App)>;
+/// Hears how the dialog was closed.
+pub(crate) type Done = Box<dyn Fn(Closed, &mut App)>;
 
 /// Works out the way home, off the main thread: it reads the map.
 pub(crate) type FindHome = Arc<Ways>;
@@ -148,6 +152,8 @@ pub(crate) struct DestinationDialog {
     /// The way home, once it is worked out.
     home: Option<WayHome>,
     selected: usize,
+    /// The row to select once it is listed: the one a search was left at.
+    back_to: Option<Target>,
     /// Whether the way to the selected row is spelled out under it.
     expanded: Spelled,
     /// The whole way to a system, once it is asked for: which system, and the way when it
@@ -192,6 +198,7 @@ impl DestinationDialog {
             pilots,
             find_home,
             start,
+            left,
             done,
         } = opening;
         let board = (start != Start::Places).then(|| Board {
@@ -204,6 +211,7 @@ impl DestinationDialog {
         let subscription = cx.subscribe_in(&input, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::Change) {
                 this.waiting = None;
+                this.back_to = None;
                 this.search(window, cx);
             }
         });
@@ -221,6 +229,7 @@ impl DestinationDialog {
             shortcuts: HashMap::new(),
             home: None,
             selected: 0,
+            back_to: None,
             expanded: Spelled::No,
             route: None,
             route_scroll: ScrollHandle::new(),
@@ -249,6 +258,8 @@ impl DestinationDialog {
         }
         if let Start::Seen(seen) = start {
             dialog.start_from(*seen, window, cx);
+        } else if let Some(left) = left {
+            dialog.go_on(*left, window, cx);
         }
         dialog
     }
@@ -402,7 +413,13 @@ impl DestinationDialog {
 
     fn finish(&mut self, choice: Option<Choice>, cx: &mut Context<'_, Self>) {
         if let Some(done) = self.done.take() {
-            done(choice, cx);
+            let closed = if let Some(choice) = choice {
+                Closed::Chosen(Box::new(choice))
+            } else {
+                let text = self.input.read(cx).value().to_string();
+                Closed::Left(self.leave(text))
+            };
+            done(closed, cx);
         }
     }
 
@@ -506,10 +523,16 @@ impl DestinationDialog {
             _ => return,
         };
         cx.stop_propagation();
+        self.step(step, cx);
+    }
+
+    /// Up and down the list.
+    fn step(&mut self, step: isize, cx: &mut Context<'_, Self>) {
         // A whole way that runs on is read to its end before the next row is turned to.
         if self.scroll_route(step) {
             return cx.notify();
         }
+        self.back_to = None;
         self.selected = stepped(self.selected, step, self.hits.len() + self.suggested.len());
         // The whole way was this row's: the next one starts with its stops.
         if self.expanded == Spelled::Full {
@@ -608,6 +631,11 @@ impl Render for DestinationDialog {
             .capture_key_down(cx.listener(Self::key))
             .capture_action(cx.listener(|this, _: &MoveRight, _, cx| this.spell_out(cx)))
             .capture_action(cx.listener(|this, _: &MoveLeft, _, cx| this.put_away(cx)))
+            .capture_action(
+                cx.listener(|this, _: &DeleteToPreviousWordStart, window, cx| {
+                    this.start_over(window, cx);
+                }),
+            )
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| this.close(None, window, cx)),
@@ -638,6 +666,8 @@ pub(crate) struct Opening {
     pub pilots: Vec<Pilot>,
     pub find_home: FindHome,
     pub start: Start,
+    /// The search to go on with, if one was left.
+    pub left: Option<Box<Left>>,
     /// Hears how it was closed.
     pub done: Done,
 }
