@@ -294,7 +294,7 @@ impl DestinationDialog {
         self.search(window, cx);
     }
 
-    /// Ctrl+Backspace with nothing typed: take all the pills back at once. It is caught as
+    /// Ctrl+Backspace (Option on macOS) with nothing typed: take all the pills back at once. It is caught as
     /// the input's own action, which deletes a word where there is one.
     pub(super) fn start_over(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let listing = self.settings.is_some() || self.menu.is_some() || self.preview.is_some();

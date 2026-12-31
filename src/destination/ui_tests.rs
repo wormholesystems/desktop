@@ -575,7 +575,12 @@ fn an_empty_search_leaves_nothing_and_ctrl_backspace_empties_one(cx: &mut TestAp
         at.wait_for_server();
         at.press("enter");
     }
-    at.press("ctrl-backspace");
+    // The key that deletes a word.
+    at.press(if cfg!(target_os = "macos") {
+        "alt-backspace"
+    } else {
+        "ctrl-backspace"
+    });
     assert_eq!(at.pills(), Vec::<String>::new());
     at.press("escape");
     assert_eq!(at.heard.borrow().len(), 1);
