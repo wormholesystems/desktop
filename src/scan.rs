@@ -1,6 +1,7 @@
 //! The in-game probe scanner's clipboard, read the way the website reads a paste. A port of
 //! `parseScan` in `frontend/src/lib/map/signatures.ts`, tested against the same cases;
-//! change both together. The localized names are the website's own file.
+//! change both together. The localized names are a copy of the website's own file, which
+//! `.github/workflows/translations.yml` compares.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -21,10 +22,8 @@ struct ScanNames {
 fn names() -> &'static ScanNames {
     static NAMES: OnceLock<ScanNames> = OnceLock::new();
     NAMES.get_or_init(|| {
-        serde_json::from_str(include_str!(
-            "../../frontend/src/lib/signatures/translations.json"
-        ))
-        .expect("translations.json is valid")
+        serde_json::from_str(include_str!("../assets/translations.json"))
+            .expect("translations.json is valid")
     })
 }
 

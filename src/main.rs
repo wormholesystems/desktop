@@ -64,7 +64,7 @@ pub(crate) fn log(line: std::fmt::Arguments<'_>) {
 pub(crate) const USER_AGENT: &str = concat!(
     "wormholesystems-desktop/",
     env!("CARGO_PKG_VERSION"),
-    " (+https://github.com/wormholesystems/wormholesystems)"
+    " (+https://github.com/wormholesystems/desktop)"
 );
 
 struct Shell {

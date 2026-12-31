@@ -1,30 +1,29 @@
-name: Desktop
+name: Build
 
-# The desktop app (desktop/), built and packaged for Linux, Windows and macOS on every change
-# to it; a `desktop-v1.2.3` tag also publishes the packages as a GitHub release. Packages
+# The app, built and packaged for Linux, Windows and macOS on every change; a `v1.2.3` tag
+# also publishes the packages as a GitHub release. Packages
 # are cargo-packager's: an NSIS setup for Windows, a DMG for macOS, an AppImage for Linux,
 # plus a portable exe and a plain binary. On a tag the update bundles are signed with
 # DESKTOP_UPDATER_PRIVATE_KEY and listed in the release's latest.json, which the app reads
 # to update itself; DESKTOP_UPDATER_PUBKEY is compiled in to check them. Code is not signed
 # (macOS gets an ad-hoc signature), so SmartScreen and Gatekeeper ask before the first start.
-#
-# wsctl releases from this repo too, and its install.sh downloads "the latest release", so
-# a desktop release is never marked latest.
 on:
   push:
     branches: [main]
-    tags: ["desktop-v*"]
-    paths: ["desktop/**", ".github/workflows/desktop.yml"]
+    tags: ["v*"]
   pull_request:
-    paths: ["desktop/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+# A new push to a pull request replaces the run before it. main and tags always finish.
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 defaults:
   run:
-    working-directory: desktop
     shell: bash
 
 jobs:
@@ -66,7 +65,6 @@ jobs:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop
           key: ${{ matrix.target }}
 
       # GPUI's windowing and fonts on Linux.
@@ -81,7 +79,7 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          if [[ "$GITHUB_REF" == refs/tags/desktop-v* && "${GITHUB_REF_NAME#desktop-v}" != "$version" ]]; then
+          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF_NAME#v}" != "$version" ]]; then
             echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
             exit 1
           fi
@@ -124,7 +122,7 @@ jobs:
           CARGO_BUILD_TARGET: ${{ matrix.triple }}
           # The AppImage tooling is an AppImage itself, and runners have no FUSE mount.
           APPIMAGE_EXTRACT_AND_RUN: "1"
-          SIGNING_KEY: ${{ startsWith(github.ref, 'refs/tags/desktop-v') && secrets.DESKTOP_UPDATER_PRIVATE_KEY || '' }}
+          SIGNING_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.DESKTOP_UPDATER_PRIVATE_KEY || '' }}
           SIGNING_KEY_PASSWORD: ${{ secrets.DESKTOP_UPDATER_PRIVATE_KEY_PASSWORD }}
         run: |
           case "$RUNNER_OS" in
@@ -179,16 +177,15 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: wormholesystems-${{ matrix.target }}
-          path: desktop/dist/*
+          path: dist/*
           if-no-files-found: error
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -204,7 +201,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          jq -n --arg version "${TAG#desktop-v}" \
+          jq -n --arg version "${TAG#v}" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{version: $version, pub_date: $date, platforms: (reduce inputs as $p ({}; . + $p))}' \
             $(for f in updater-*.json; do
@@ -221,20 +218,18 @@ jobs:
           sha256sum wormholesystems-* > SHA256SUMS
           cat SHA256SUMS
 
-      # Notes from the previous desktop tag, not whichever tag came last: that could be
-      # a wsctl one.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          previous="$(git tag -l 'desktop-v*' --sort=-v:refname | grep -vx "$TAG" | head -1)"
-          version="${TAG#desktop-v}"
+          previous="$(git tag -l 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1)"
+          version="${TAG#v}"
           # 0.1.0-alpha.1 and the like go out as pre-releases.
           pre=()
           [[ "$version" == *-* ]] && pre=(--prerelease)
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Desktop $version" \
-            --latest=false "${pre[@]}" \
+            --title "$version" \
+            "${pre[@]}" \
             --generate-notes ${previous:+--notes-start-tag "$previous"}

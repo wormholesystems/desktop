@@ -1,12 +1,10 @@
 [package]
 name = "wormholesystems-desktop"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 license = "MIT"
+repository = "https://github.com/wormholesystems/desktop"
 description = "Maps scans and jumps from shortcuts, with an overlay above the game"
-
-# Its own workspace: GPUI wants system libraries the server's builds and CI have no use for.
-[workspace]
 
 [[bin]]
 name = "wormholesystems"
@@ -68,7 +66,7 @@ rten-vecmath.opt-level = 3
 strip = true
 lto = "thin"
 
-# cargo-packager, run by CI after the release build (.github/workflows/desktop.yml).
+# cargo-packager, run by CI after the release build (.github/workflows/build.yml).
 [package.metadata.packager]
 product-name = "WormholeSystems"
 identifier = "systems.wormhole.desktop"

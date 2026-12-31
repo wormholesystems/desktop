@@ -1,14 +1,14 @@
-//! Self-update. The newest `desktop-v*` release comes from GitHub's API: this repo also
-//! releases wsctl, so "the latest release" is not necessarily ours. Its `latest.json` lists
-//! a signed bundle per platform, checked against the public key compiled into release
-//! builds; local builds have no key and only point at the release page.
+//! Self-update. The newest `v*` release comes from GitHub's list of them rather than from
+//! "the latest release", which leaves out pre-releases. Its `latest.json` lists a signed
+//! bundle per platform, checked against the public key compiled into release builds; local
+//! builds have no key and only point at the release page.
 
 use cargo_packager_updater::semver::Version;
 use cargo_packager_updater::{Config, Update, UpdaterBuilder};
 use serde::Deserialize;
 
-pub(crate) const REPO: &str = "wormholesystems/wormholesystems";
-const TAG_PREFIX: &str = "desktop-v";
+pub(crate) const REPO: &str = "wormholesystems/desktop";
+const TAG_PREFIX: &str = "v";
 pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Set by CI from the repository's `DESKTOP_UPDATER_PUBKEY` variable.
 const PUBLIC_KEY: Option<&str> = option_env!("WS_UPDATER_PUBKEY");
@@ -160,25 +160,22 @@ mod tests {
     }
 
     #[test]
-    fn picks_the_newest_desktop_release_and_skips_wsctl() {
+    fn picks_the_newest_release_and_skips_other_tags() {
         let releases = [
-            release("wsctl-v9.0.0"),
-            prerelease("desktop-v0.1.0-alpha.2"),
-            prerelease("desktop-v0.1.0-alpha.3"),
-            prerelease("desktop-v0.1.0-alpha.1"),
+            release("nightly-v9.0.0"),
+            prerelease("v0.1.0-alpha.2"),
+            prerelease("v0.1.0-alpha.3"),
+            prerelease("v0.1.0-alpha.1"),
         ];
         let current: Version = "0.1.0-alpha.1".parse().unwrap();
         let (r, v) = newest(&releases, &current).unwrap();
-        assert_eq!(r.tag_name, "desktop-v0.1.0-alpha.3");
+        assert_eq!(r.tag_name, "v0.1.0-alpha.3");
         assert_eq!(v.to_string(), "0.1.0-alpha.3");
     }
 
     #[test]
     fn a_stable_build_ignores_previews() {
-        let releases = [
-            prerelease("desktop-v0.2.0-alpha.1"),
-            release("desktop-v0.1.1"),
-        ];
+        let releases = [prerelease("v0.2.0-alpha.1"), release("v0.1.1")];
         let current: Version = "0.1.0".parse().unwrap();
         assert_eq!(newest(&releases, &current).unwrap().1.to_string(), "0.1.1");
         let current: Version = "0.1.1".parse().unwrap();
@@ -187,7 +184,7 @@ mod tests {
 
     #[test]
     fn an_alpha_hears_about_the_stable_release() {
-        let releases = [release("desktop-v0.1.0")];
+        let releases = [release("v0.1.0")];
         let current: Version = "0.1.0-alpha.4".parse().unwrap();
         assert_eq!(newest(&releases, &current).unwrap().1.to_string(), "0.1.0");
     }

@@ -1,6 +1,8 @@
 # WormholeSystems desktop
 
-A companion app for Windows, Linux and macOS that keeps mapping out of the browser. Copy the
+A companion app for [WormholeSystems](https://github.com/wormholesystems/wormholesystems), the
+wormhole mapper for EVE Online, on Windows, Linux and macOS. It keeps mapping out of the
+browser. Download it from the [releases](https://github.com/wormholesystems/desktop/releases). Copy the
 probe scanner, press a key, and the scan lands on the map in the system you are in. An
 overlay above the game shows that system's signatures and what the paste changed, and
 deletes what the scan no longer sees with one click or key. When you jump out of the
@@ -9,6 +11,9 @@ jump is mapped, with the bookmark for the way back on your clipboard. Keys mark 
 you just flew and name the system you are in.
 
 ## How it works
+
+Paths starting with `frontend/` are in the
+[website's repository](https://github.com/wormholesystems/wormholesystems).
 
 - Where you are comes from EVE's Local chat log, which the game writes the moment you
   land. Keep "Log Chat to File" on in EVE's chat settings (it is by default). With several
@@ -137,27 +142,23 @@ Linux needs the usual GPUI libraries: on Debian or Ubuntu, `libxkbcommon-dev
 libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libfreetype-dev
 libvulkan-dev`.
 
-It is its own Cargo workspace so the server's builds never need any of that.
-
 ## Releasing
 
-CI (`.github/workflows/desktop.yml`) builds and packages Linux x86_64, Windows x86_64 and
+CI (`.github/workflows/build.yml`) builds and packages Linux x86_64, Windows x86_64 and
 macOS (Apple silicon and Intel) on every change here, with cargo-packager (settings under
 `[package.metadata.packager]` in `Cargo.toml`). To release, bump `version` in `Cargo.toml`,
 merge, then tag that commit:
 
 ```sh
-git tag desktop-v0.1.0-alpha.1 && git push origin desktop-v0.1.0-alpha.1
+git tag v1.2.3 && git push origin v1.2.3
 ```
 
 The tag has to match the version, and a version with a pre-release part (`-alpha.1`) goes
 out as a GitHub pre-release. The release gets a setup exe and a portable exe for Windows, a
-DMG per Mac, an AppImage and a plain binary for Linux, `SHA256SUMS`, and `latest.json`. It
-is never marked as the repo's latest release: that one stays wsctl's, which `install.sh`
-downloads.
+DMG per Mac, an AppImage and a plain binary for Linux, `SHA256SUMS`, and `latest.json`.
 
 The app updates itself from those releases (`src/update.rs`). It asks GitHub for the newest
-`desktop-v*` release, newer pre-releases included while it is one itself, and offers the
+`v*` release, newer pre-releases included while it is one itself, and offers the
 update in the sidebar. Where it runs from the installed exe, the `.app` or the AppImage, it
 downloads the signed bundle listed in `latest.json`, checks it against the public key built
 in, installs it and restarts; anywhere else it opens the release page. The key pair lives in

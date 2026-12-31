@@ -1,0 +1,27 @@
+name: Translations
+
+# assets/translations.json is the website's file, copied. When this fails, copy it again.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: same as the website's
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --output /tmp/theirs.json \
+            https://raw.githubusercontent.com/wormholesystems/wormholesystems/main/frontend/src/lib/signatures/translations.json
+          if ! cmp /tmp/theirs.json assets/translations.json; then
+            echo "::error::assets/translations.json differs from the website's"
+            exit 1
+          fi
