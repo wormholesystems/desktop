@@ -223,7 +223,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          previous="$(git tag -l 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1)"
+          # There is none before the first release, which is no reason to stop.
+          previous="$(git tag -l 'v*' --sort=-v:refname | grep -vx "$TAG" | head -1 || true)"
           version="${TAG#v}"
           # 0.1.0-alpha.1 and the like go out as pre-releases.
           pre=()
