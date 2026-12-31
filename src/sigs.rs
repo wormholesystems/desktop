@@ -867,7 +867,7 @@ pub(crate) fn panel_with(
         entity,
         sigs,
         compact,
-        pad: if compact { rpx(8.0) } else { rpx(16.0) },
+        pad: rpx(if compact { 8.0 } else { ui::GUTTER }),
         columns: Columns::fitting(width),
         theme: &theme,
     };
@@ -1114,6 +1114,25 @@ impl Panel<'_> {
             theme,
             ..
         } = *self;
+        let title = self
+            .title()
+            .font_family(HEADING)
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_size(rpx(if compact { 14.0 } else { 15.0 }));
+        // The page has the width for both on one line.
+        if !compact {
+            return div()
+                .flex_none()
+                .h(rpx(ui::ROW))
+                .flex()
+                .items_center()
+                .gap(rpx(12.0))
+                .px(pad)
+                .border_b_1()
+                .border_color(theme.border)
+                .child(title)
+                .child(self.meta(all, shown).flex_1());
+        }
         div()
             .flex_none()
             .flex()
@@ -1134,21 +1153,16 @@ impl Panel<'_> {
                     .items_center()
                     .gap(rpx(2.0))
                     .h(rpx(22.0))
+                    // The buttons' icons end where the text under them does.
+                    .mr(rpx(-4.5))
+                    .child(title.flex_1())
+                    .child(self.quick_button(cx))
                     .child(
-                        self.title()
-                            .flex_1()
-                            .font_family(HEADING)
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(if compact { rpx(14.0) } else { rpx(16.0) }),
-                    )
-                    .when(compact, |d| {
-                        d.child(self.quick_button(cx)).child(
-                            self.header_button("overlay-hide", "icons/x.svg")
-                                // Not a drag.
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(emit(entity, Command::HideOverlay)),
-                        )
-                    }),
+                        self.header_button("overlay-hide", "icons/x.svg")
+                            // Not a drag.
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(emit(entity, Command::HideOverlay)),
+                    ),
             )
             .child(self.meta(all, shown))
     }
@@ -1506,6 +1520,7 @@ impl Panel<'_> {
         let returns = sigs.offers_return();
         div()
             .w(rpx(sigs.actions_width()))
+            .mr(rpx(-3.5))
             .flex_none()
             .flex()
             .items_center()
@@ -1545,9 +1560,10 @@ impl Panel<'_> {
             .flex_none()
             .flex()
             .flex_col()
-            .gap_2()
+            .justify_center()
+            .min_h(rpx(ui::BAR))
             .px(pad)
-            .py_2()
+            .py(rpx(6.0))
             .border_t_1()
             .border_color(theme.border)
             .child(
@@ -1670,6 +1686,13 @@ fn relist(
     }
 }
 
+/// A column's name starting where its cells' text does, inside their outline.
+fn over_cell(name: Stateful<Div>) -> Stateful<Div> {
+    name.pl_1()
+        .border_l_1()
+        .border_color(gpui_kit::transparent_black())
+}
+
 /// The list's column names, the sortable ones clickable: the same column again flips the
 /// direction, another starts it going up. Widths follow the rows', `actions` being the
 /// width of their buttons.
@@ -1744,15 +1767,15 @@ fn column_header(
             )
             .w(columns.category())
             .flex_none()
-            .when(columns == Columns::All, gpui_kit::Styled::pl_1),
+            .when(columns == Columns::All, over_cell),
         )
         .child(
             head("Type", Some(SortColumn::Type))
                 .w(rpx(84.0))
                 .flex_none()
-                .pl_1(),
+                .map(over_cell),
         )
-        .child(head("Connection", None).flex_1().pl_1())
+        .child(head("Connection", None).flex_1().map(over_cell))
         .when(columns.age(), |d| {
             d.child(
                 head("Age", Some(SortColumn::Age))
@@ -1761,12 +1784,17 @@ fn column_header(
                     .justify_end(),
             )
         })
-        .child(div().w(rpx(actions)).flex_none())
+        .child(div().w(rpx(actions)).mr(rpx(-3.5)).flex_none())
 }
 
 /// One toggle per category, lit while it shows, like the website's panel header.
 fn filters(entity: &Entity<Sigs>, list: &ListView, theme: &Theme) -> Div {
-    let mut row = div().flex().items_center().gap(rpx(2.0)).ml_auto();
+    let mut row = div()
+        .flex()
+        .items_center()
+        .gap(rpx(2.0))
+        .ml_auto()
+        .mr(rpx(-4.5));
     for (group, _, name) in theme::CATEGORIES {
         let shown = !list.hidden.iter().any(|g| g == group);
         let (_, color) = theme::group_meta(group);
