@@ -17,9 +17,13 @@ use crate::hotkeys::{self, Action, PICK_MODIFIERS};
 use crate::overlay;
 use crate::sigs;
 use crate::theme::{self, Appearance, HEADING};
-use crate::ui::{self, ButtonState, Kind, OPACITIES, TEXT_SIZES, rpx};
+use crate::ui::{self, ButtonState, Kind, OPACITIES, TEXT_SIZES, WindowButtons, rpx};
 
-const SIDEBAR: f32 = 220.0;
+const SIDEBAR: f32 = 230.0;
+
+/// The header's height and its title's size: slimmer where it is the title bar too.
+const HEADER: f32 = if ui::OWN_TITLE_BAR { 40.0 } else { 56.0 };
+const HEADER_TITLE: f32 = if ui::OWN_TITLE_BAR { 15.0 } else { 20.0 };
 
 /// A page on the website at `server`, which may be typed without its scheme.
 fn website(server: &str, path: &str) -> String {
@@ -222,18 +226,19 @@ impl DesktopApp {
     }
 
     fn brand(theme: &Theme) -> Div {
-        div()
-            .h(rpx(56.0))
+        ui::drags_window(div())
+            .h(rpx(HEADER))
             .px_4()
             .flex()
             .items_center()
-            .gap_2()
+            .gap(rpx(6.0))
             .border_b_1()
             .border_color(theme.sidebar_border)
             .child(
                 svg()
                     .path("logo.svg")
                     .size(rpx(18.0))
+                    .flex_none()
                     .text_color(theme.sidebar_foreground),
             )
             .child(
@@ -468,21 +473,20 @@ impl DesktopApp {
             )
     }
 
-    fn header(&self, theme: &Theme, cx: &App) -> Div {
-        div()
-            .flex_none()
-            .h(rpx(56.0))
+    fn header(&self, theme: &Theme, window: &Window, cx: &App) -> Div {
+        let title = ui::drags_window(div())
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .px_6()
             .flex()
             .items_center()
             .gap_3()
-            .border_b_1()
-            .border_color(theme.border)
             .child(
                 div()
                     .font_family(HEADING)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_xl()
+                    .text_size(rpx(HEADER_TITLE))
                     .child(self.page.label()),
             )
             .child(div().w(px(1.0)).h(rpx(16.0)).bg(theme.border))
@@ -501,7 +505,15 @@ impl DesktopApp {
                             .child(ui::notice(n, theme)),
                     )
                 })
-            })
+            });
+        div()
+            .flex_none()
+            .h(rpx(HEADER))
+            .flex()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(title)
+            .children(ui::window_buttons(WindowButtons::All, window, theme))
     }
 
     fn signatures_page(&self, cx: &mut Context<'_, Self>) -> AnyElement {
@@ -652,7 +664,7 @@ impl DesktopApp {
 
     /// The setup guide's window: the step it is on, with the controls that do it, and the
     /// way to the one before and after.
-    pub(crate) fn guide_view(&mut self, cx: &mut Context<'_, Self>) -> AnyElement {
+    pub(crate) fn guide_view(&mut self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let at = self.guide_step;
         let step = match at {
@@ -669,15 +681,13 @@ impl DesktopApp {
                 theme.muted_foreground.opacity(0.35)
             })
         });
-        let header = div()
-            .flex_none()
+        let title = ui::drags_window(div())
+            .flex_1()
+            .h_full()
             .flex()
             .items_center()
             .gap_3()
-            .h(rpx(52.0))
             .px_5()
-            .border_b_1()
-            .border_color(theme.border)
             .child(icon("icons/rocket.svg", 16.0, theme.primary))
             .child(
                 div()
@@ -687,6 +697,14 @@ impl DesktopApp {
                     .child("Set up WormholeSystems"),
             )
             .child(muted(format!("Step {} of {GUIDE_STEPS}", at + 1), &theme));
+        let header = div()
+            .flex_none()
+            .flex()
+            .h(rpx(52.0))
+            .border_b_1()
+            .border_color(theme.border)
+            .child(title)
+            .children(ui::window_buttons(WindowButtons::Close, window, &theme));
         let footer = self.guide_footer(dots, &theme, cx);
         div()
             .id("guide")
@@ -1496,7 +1514,7 @@ impl DesktopApp {
 }
 
 impl Render for DesktopApp {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let page = match self.page {
             Page::Signatures => self.signatures_page(cx),
@@ -1532,7 +1550,7 @@ impl Render for DesktopApp {
                     .h_full()
                     .flex()
                     .flex_col()
-                    .child(self.header(&theme, cx))
+                    .child(self.header(&theme, window, cx))
                     .child(body),
             )
     }

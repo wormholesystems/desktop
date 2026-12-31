@@ -11,7 +11,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Animation, AnimationExt, AnyElement, Div, ElementId, Hsla, Image, InteractiveElement,
     IntoElement, ParentElement, Rems, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    div, ease_out_quint, img, linear_color_stop, linear_gradient, px, rems, svg,
+    TitlebarOptions, Window, WindowControlArea, div, ease_out_quint, img, linear_color_stop,
+    linear_gradient, px, rems, rgb, svg,
 };
 
 use crate::theme::{self, HEADING};
@@ -28,6 +29,104 @@ pub(crate) fn scaled_font(percent: u8) -> f32 {
 /// setting like the text does.
 pub(crate) fn rpx(value: f32) -> Rems {
     rems(value / BASE_FONT)
+}
+
+/// Whether the windows draw their own title bar, in their header. Only on Windows: macOS
+/// has its own look for one, and on Linux the desktop decides.
+pub(crate) const OWN_TITLE_BAR: bool = cfg!(windows);
+
+/// The title bar of a window called `title`, which the taskbar shows either way.
+pub(crate) fn titlebar(title: &'static str) -> TitlebarOptions {
+    TitlebarOptions {
+        title: Some(title.into()),
+        appears_transparent: OWN_TITLE_BAR,
+        ..Default::default()
+    }
+}
+
+/// Makes `part` of a header what the window is dragged by, where that is ours to do.
+/// Windows does the moving, and maximizes on a double click.
+pub(crate) fn drags_window(part: Div) -> Div {
+    part.when(OWN_TITLE_BAR, |d| {
+        d.window_control_area(WindowControlArea::Drag)
+    })
+}
+
+/// Which buttons a window has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WindowButtons {
+    All,
+    /// For one that keeps its size and stays up until it is closed.
+    Close,
+}
+
+/// The window's buttons for the right end of its header, where they are ours to draw.
+/// Windows is told which is which and does what they say, so the maximize button has its
+/// snap layouts.
+pub(crate) fn window_buttons(which: WindowButtons, window: &Window, theme: &Theme) -> Option<Div> {
+    if !OWN_TITLE_BAR {
+        return None;
+    }
+    let maximize = if window.is_maximized() {
+        "icons/window-restore.svg"
+    } else {
+        "icons/window-maximize.svg"
+    };
+    let color = if window.is_window_active() {
+        theme.foreground
+    } else {
+        theme.muted_foreground
+    };
+    let button = |id: &'static str, icon: &'static str, area, hover: Hsla, on_hover: Hsla| {
+        div()
+            .id(id)
+            .group(id)
+            .w(rpx(42.0))
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .window_control_area(area)
+            .hover(move |s| s.bg(hover))
+            .child(
+                svg()
+                    .path(icon)
+                    .size(rpx(14.0))
+                    .text_color(color)
+                    .group_hover(id, move |s| s.text_color(on_hover)),
+            )
+    };
+    let quiet = theme.foreground.opacity(0.08);
+    // The close button turns the red it has in every other window.
+    Some(
+        div()
+            .flex_none()
+            .h_full()
+            .flex()
+            .when(which == WindowButtons::All, |d| {
+                d.child(button(
+                    "window-minimize",
+                    "icons/window-minimize.svg",
+                    WindowControlArea::Min,
+                    quiet,
+                    theme.foreground,
+                ))
+                .child(button(
+                    "window-maximize",
+                    maximize,
+                    WindowControlArea::Max,
+                    quiet,
+                    theme.foreground,
+                ))
+            })
+            .child(button(
+                "window-close",
+                "icons/window-close.svg",
+                WindowControlArea::Close,
+                rgb(0x00c4_2b1c).into(),
+                gpui_kit::white(),
+            )),
+    )
 }
 
 /// The text size choices, in percent.

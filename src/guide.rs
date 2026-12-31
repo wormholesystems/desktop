@@ -4,8 +4,8 @@
 //! so it is drawn by the app; this is only the window around it.
 
 use gpui_kit::{
-    App, AppContext, Bounds, Context, Entity, IntoElement, Render, Subscription, TitlebarOptions,
-    Window, WindowBounds, WindowKind, WindowOptions, px, size,
+    App, AppContext, Bounds, Context, Entity, IntoElement, Render, Subscription, Window,
+    WindowBounds, WindowKind, WindowOptions, px, size,
 };
 
 use crate::app::DesktopApp;
@@ -22,8 +22,8 @@ struct Guide {
 }
 
 impl Render for Guide {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        self.app.update(cx, DesktopApp::guide_view)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        self.app.update(cx, |app, cx| app.guide_view(window, cx))
     }
 }
 
@@ -77,10 +77,7 @@ pub(crate) fn open(app: Entity<DesktopApp>, cx: &mut App) -> Opens {
         tries.push(opening::rooted(options(layer, None), build(app.clone())));
     }
 
-    let titlebar = Some(TitlebarOptions {
-        title: Some("Set up WormholeSystems".into()),
-        ..Default::default()
-    });
+    let titlebar = Some(crate::ui::titlebar("Set up WormholeSystems"));
     tries.push(opening::rooted(
         options(WindowKind::Normal, titlebar),
         build(app),

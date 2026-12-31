@@ -43,8 +43,8 @@ use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{
-    AnyWindowHandle, App, AppContext, Bounds, Entity, Global, QuitMode, TitlebarOptions,
-    WindowBounds, WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext, Bounds, Entity, Global, QuitMode, WindowBounds,
+    WindowOptions, px, size,
 };
 
 use tray::{Tray, TrayEvent};
@@ -221,10 +221,7 @@ fn open(start: Start, cx: &mut App) {
             size(px(980.), px(700.)),
             cx,
         ))),
-        titlebar: Some(TitlebarOptions {
-            title: Some(APP_NAME.into()),
-            ..Default::default()
-        }),
+        titlebar: Some(ui::titlebar(APP_NAME)),
         show: !quiet,
         focus: !quiet,
         ..Default::default()
